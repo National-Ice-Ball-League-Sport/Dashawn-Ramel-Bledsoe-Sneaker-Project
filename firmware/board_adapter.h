@@ -19,6 +19,8 @@ typedef struct {
     hw01_board_ops_t ops;
     uint32_t publish_interval_ms;
     uint32_t last_publish_ms;
+    uint32_t invalid_sample_count;
+    uint32_t notify_failure_count;
     uint8_t has_published;
 } hw01_adapter_t;
 
@@ -33,6 +35,9 @@ void hw01_adapter_on_sample(hw01_adapter_t *adapter, const imu_sample_t *sample)
 
 /* Invoke from the debounced rotary encoder handler. */
 void hw01_adapter_on_detent(dial_mode_t mode);
+
+/* Optional diagnostics for platform firmware; counters wrap modulo 2^32. */
+void hw01_adapter_reset_counters(hw01_adapter_t *adapter);
 
 #ifdef __cplusplus
 }

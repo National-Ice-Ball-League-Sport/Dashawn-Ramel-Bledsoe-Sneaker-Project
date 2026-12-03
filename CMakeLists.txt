@@ -19,9 +19,15 @@ target_link_libraries(futurestep_demo PRIVATE futurestep_cpp)
 
 option(FUTURESTEP_BUILD_FIRMWARE_WRAPPER "Build the C++ firmware wrapper" OFF)
 if(FUTURESTEP_BUILD_FIRMWARE_WRAPPER)
-    add_library(futurestep_firmware cpp/src/firmware.cpp kalman_jump.c main.c)
+    add_library(futurestep_firmware
+        cpp/src/firmware.cpp
+        firmware/board_adapter.c
+        kalman_jump.c
+        main.c
+    )
     target_include_directories(futurestep_firmware PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}/cpp/include
         ${CMAKE_CURRENT_SOURCE_DIR}
+        ${CMAKE_CURRENT_SOURCE_DIR}/firmware
     )
 endif()

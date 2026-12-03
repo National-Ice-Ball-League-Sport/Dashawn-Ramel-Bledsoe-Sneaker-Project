@@ -1,5 +1,6 @@
 #include "board_adapter.h"
 #include "../dial_config.h"
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -8,6 +9,7 @@ extern void dial_firmware_init(dial_mode_t initial_mode);
 extern void dial_on_bezel_detent(dial_mode_t new_mode);
 extern void dial_process_imu_sample(const imu_sample_t *sample,
                                     dial_telemetry_packet_t *out_packet);
+extern int dial_firmware_is_calibrated(void);
 
 static uint16_t read_le16(const uint8_t *p) {
     return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
@@ -23,6 +25,12 @@ static void write_le32(uint8_t *p, uint32_t value) {
     p[1] = (uint8_t)((value >> 8) & 0xffU);
     p[2] = (uint8_t)((value >> 16) & 0xffU);
     p[3] = (uint8_t)(value >> 24);
+}
+
+static int sample_is_finite(const imu_sample_t *sample) {
+    return isfinite(sample->ax_mps2) && isfinite(sample->ay_mps2) &&
+           isfinite(sample->az_mps2) && isfinite(sample->gx_rps) &&
+           isfinite(sample->gy_rps) && isfinite(sample->gz_rps);
 }
 
 static void encode_frame(const dial_telemetry_packet_t *packet, uint8_t frame[TELEMETRY_PACKET_BYTES]) {
@@ -58,6 +66,19 @@ void hw01_adapter_on_sample(hw01_adapter_t *adapter, const imu_sample_t *sample)
     if (adapter == NULL || sample == NULL || adapter->ops.notify_telemetry == NULL) {
         return;
     }
+    if (!sample_is_finite(sample)) {
+        adapter->invalid_sample_count++;
+        return;
+    }
+
+    /* The DSP core emits no packet during its 3-second standstill calibration.
+     * Do not turn its zero-initialized output into plausible-looking telemetry. */
+    if (!dial_firmware_is_calibrated()) {
+        dial_telemetry_packet_t ignored_packet;
+        memset(&ignored_packet, 0, sizeof(ignored_packet));
+        dial_process_imu_sample(sample, &ignored_packet);
+        return;
+    }
 
     dial_telemetry_packet_t packet;
     memset(&packet, 0, sizeof(packet));
@@ -90,11 +111,21 @@ void hw01_adapter_on_sample(hw01_adapter_t *adapter, const imu_sample_t *sample)
     }
     adapter->last_publish_ms = sample->timestamp_ms;
     adapter->has_published = 1U;
-    (void)adapter->ops.notify_telemetry(adapter->ops.context, frame, TELEMETRY_PACKET_BYTES);
+    if (adapter->ops.notify_telemetry(adapter->ops.context, frame,
+                                      TELEMETRY_PACKET_BYTES) != 0) {
+        adapter->notify_failure_count++;
+    }
 }
 
 void hw01_adapter_on_detent(dial_mode_t mode) {
     if (mode <= DIAL_MODE_FULL_COURT) {
         dial_on_bezel_detent(mode);
+    }
+}
+
+void hw01_adapter_reset_counters(hw01_adapter_t *adapter) {
+    if (adapter != NULL) {
+        adapter->invalid_sample_count = 0U;
+        adapter->notify_failure_count = 0U;
     }
 }
